@@ -1,0 +1,228 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+type AdminUserModel {
+  email: String!
+  id: ID!
+  name: String!
+  role: String!
+}
+
+type AuthPayload {
+  accessToken: String!
+  user: AdminUserModel!
+}
+
+input CreateJobPostingInput {
+  applyEmail: String
+  applyUrl: String
+  benefits: [String!]
+  closingDate: DateTime
+  department: String!
+  description: String!
+  employmentType: EmploymentType!
+  featured: Boolean
+  isActive: Boolean
+  location: String!
+  publishedAt: DateTime
+  requirements: [String!]
+  salaryRange: String
+  slug: String
+  summary: String!
+  title: String!
+  workplaceType: String
+}
+
+input CreateNewsPostInput {
+  author: String
+  badge: String
+  body: JSON!
+  category: String
+  coverImage: String
+  dateFormatted: String
+  excerpt: String
+  featured: Boolean
+  metaDescription: String
+  metaTitle: String
+  publishedAt: DateTime
+  relatedSlugs: [String!]
+  slug: String
+  status: PostStatus
+  tags: [String!]
+  title: String!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+enum EmploymentType {
+  CONTRACT
+  FREELANCE
+  FULL_TIME
+  INTERNSHIP
+  PART_TIME
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](http://www.ecma-international.org/publications/files/ECMA-ST/ECMA-404.pdf).
+"""
+scalar JSON
+
+type JobPosting {
+  applyEmail: String
+  applyUrl: String
+  benefits: [String!]!
+  closingDate: DateTime
+  createdAt: DateTime!
+  department: String!
+  description: String!
+  employmentType: EmploymentType!
+  featured: Boolean!
+  id: ID!
+  isActive: Boolean!
+  location: String!
+  publishedAt: DateTime!
+  requirements: [String!]!
+  salaryRange: String
+  slug: String!
+  summary: String!
+  title: String!
+  updatedAt: DateTime!
+  workplaceType: String!
+}
+
+input LoginInput {
+  email: String!
+  password: String!
+}
+
+type Mutation {
+  createJobPosting(input: CreateJobPostingInput!): JobPosting!
+  createNewsPost(input: CreateNewsPostInput!): NewsPost!
+  deleteJobPosting(id: ID!): Boolean!
+  deleteNewsPost(id: ID!): Boolean!
+  login(input: LoginInput!): AuthPayload!
+  updateJobPosting(id: ID!, input: UpdateJobPostingInput!): JobPosting!
+  updateNewsPost(id: ID!, input: UpdateNewsPostInput!): NewsPost!
+}
+
+type NewsAdjacentPost {
+  slug: String!
+  title: String!
+}
+
+type NewsPost {
+  author: String
+  badge: String!
+  body: JSON!
+  category: String!
+  coverImage: String
+  createdAt: DateTime!
+  dateFormatted: String!
+  excerpt: String
+  featured: Boolean!
+  id: ID!
+  metaDescription: String
+  metaTitle: String
+  nextPost: NewsAdjacentPost
+  prevPost: NewsAdjacentPost
+  publishedAt: DateTime!
+  relatedPosts: [NewsSummaryPost!]!
+  relatedSlugs: [String!]!
+  slug: String!
+  status: PostStatus!
+  tags: [String!]!
+  title: String!
+  updatedAt: DateTime!
+}
+
+type NewsSummaryPost {
+  badge: String!
+  coverImage: String
+  dateFormatted: String!
+  id: ID!
+  publishedAt: DateTime!
+  slug: String!
+  title: String!
+}
+
+type PaginatedJobPostings {
+  items: [JobPosting!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type PaginatedNewsPosts {
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  items: [NewsPost!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+enum PostStatus {
+  ARCHIVED
+  DRAFT
+  PUBLISHED
+}
+
+type Query {
+  adminJobPosting(id: ID!): JobPosting
+  adminJobPostings(isActive: Boolean, page: Int = 1, pageSize: Int = 50, search: String): PaginatedJobPostings!
+  adminNewsPost(id: ID!): NewsPost
+  adminNewsPosts(page: Int = 1, pageSize: Int = 20, search: String, status: PostStatus): PaginatedNewsPosts!
+  featuredNewsPost: NewsPost
+  jobDepartments: [String!]!
+  jobPosting(slug: String!): JobPosting
+  jobPostings(department: String, employmentType: EmploymentType, page: Int = 1, pageSize: Int = 50, search: String): PaginatedJobPostings!
+  me: AdminUserModel!
+  newsCategories: [String!]!
+  newsPost(slug: String!): NewsPost
+  newsPosts(badge: String, category: String, excludeSlug: String, page: Int = 1, pageSize: Int = 6, search: String): PaginatedNewsPosts!
+}
+
+input UpdateJobPostingInput {
+  applyEmail: String
+  applyUrl: String
+  benefits: [String!]
+  closingDate: DateTime
+  department: String
+  description: String
+  employmentType: EmploymentType
+  featured: Boolean
+  isActive: Boolean
+  location: String
+  publishedAt: DateTime
+  requirements: [String!]
+  salaryRange: String
+  slug: String
+  summary: String
+  title: String
+  workplaceType: String
+}
+
+input UpdateNewsPostInput {
+  author: String
+  badge: String
+  body: JSON
+  category: String
+  coverImage: String
+  dateFormatted: String
+  excerpt: String
+  featured: Boolean
+  metaDescription: String
+  metaTitle: String
+  publishedAt: DateTime
+  relatedSlugs: [String!]
+  slug: String
+  status: PostStatus
+  tags: [String!]
+  title: String
+}
