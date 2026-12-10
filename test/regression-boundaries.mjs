@@ -81,6 +81,9 @@ function loadTsFile(filePath, stubs = {}) {
   return mod.exports;
 }
 
+const { resolveCorsConfig } = loadTsFile(path.join(SERVER_ROOT, 'src/main.ts'), {
+  './app.module': { AppModule: class MockAppModule {} },
+});
 const { CreateNewsPostInput, UpdateNewsPostInput } = loadTsFile(
   path.join(SERVER_ROOT, 'src/news/news.inputs.ts')
 );
@@ -108,6 +111,7 @@ const { checkVisualCompatibility } = loadTsFile(
 );
 const adminApi = loadTsFile(path.join(APP_ROOT, 'src/lib/admin-api.ts'), frontendStubs);
 const publicApi = loadTsFile(path.join(APP_ROOT, 'src/lib/api.ts'), frontendStubs);
+const graphqlClient = loadTsFile(path.join(APP_ROOT, 'src/lib/graphql.ts'), frontendStubs);
 
 const validationPipe = new ValidationPipe({
   whitelist: true,
@@ -594,6 +598,167 @@ test('Frontend admin-api normalization & api safeDecodeSlug / backendUnavailable
     assert.equal(netFail.data, null);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('Backend resolveCorsConfig: defaults, trailing slash, Vercel previews, wildcard, disallowed, headers', async () => {
+  const evalOrigin = (corsConfig, requestOrigin) =>
+    new Promise((resolve) => {
+      assert.equal(typeof corsConfig.origin, 'function');
+      corsConfig.origin(requestOrigin, (err, allow) => resolve({ err, allow }));
+    });
+
+  const defaultConfig = resolveCorsConfig(undefined);
+  assert.equal(defaultConfig.credentials, true);
+  assert.ok(Array.isArray(defaultConfig.methods) && defaultConfig.methods.includes('OPTIONS'));
+  assert.ok(
+    Array.isArray(defaultConfig.allowedHeaders) &&
+      defaultConfig.allowedHeaders.includes('Authorization') &&
+      defaultConfig.allowedHeaders.includes('Content-Type')
+  );
+
+  for (const allowed of [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://maxx-business.vercel.app',
+    'https://maxx-business.vercel.app/',
+    'https://maxx-business-git-main-demo.vercel.app',
+  ]) {
+    const res = await evalOrigin(defaultConfig, allowed);
+    assert.equal(res.err, null, `Origin ${allowed} must not error`);
+    assert.equal(res.allow, true, `Origin ${allowed} should be allowed by default`);
+  }
+
+  const noOriginRes = await evalOrigin(defaultConfig, undefined);
+  assert.equal(noOriginRes.err, null);
+  assert.equal(noOriginRes.allow, true);
+
+  const disallowedRes = await evalOrigin(defaultConfig, 'https://evil.example.com');
+  assert.equal(disallowedRes.err, null, 'Disallowed origin must call callback(null, false) cleanly without error');
+  assert.equal(disallowedRes.allow, false);
+
+  const trailingSlashConfigured = resolveCorsConfig('https://maxx-business.vercel.app/');
+  assert.deepEqual(await evalOrigin(trailingSlashConfigured, 'https://maxx-business.vercel.app'), {
+    err: null,
+    allow: true,
+  });
+  assert.deepEqual(
+    await evalOrigin(trailingSlashConfigured, 'https://maxx-business-git-main-demo.vercel.app'),
+    { err: null, allow: true }
+  );
+  assert.deepEqual(await evalOrigin(trailingSlashConfigured, 'https://evil.example.com'), {
+    err: null,
+    allow: false,
+  });
+
+  const customOnly = resolveCorsConfig('https://custom.example.com/');
+  assert.deepEqual(await evalOrigin(customOnly, 'https://custom.example.com'), {
+    err: null,
+    allow: true,
+  });
+  assert.deepEqual(
+    await evalOrigin(customOnly, 'https://maxx-business-git-main-demo.vercel.app'),
+    { err: null, allow: false }
+  );
+
+  const wildcardConfig = resolveCorsConfig('*');
+  assert.equal(wildcardConfig.origin, true);
+  assert.equal(wildcardConfig.credentials, true);
+});
+
+test('Frontend GraphQL endpoint normalization (graphql.ts & admin-api.ts)', async () => {
+  const originalFetch = globalThis.fetch;
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+  const originalWindow = globalThis.window;
+  const origGraphqlApiUrl = process.env.GRAPHQL_API_URL;
+  const origPublicGraphqlUrl = process.env.NEXT_PUBLIC_GRAPHQL_URL;
+
+  let capturedUrl = null;
+  globalThis.fetch = async (url) => {
+    capturedUrl = url;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          me: { id: '1', email: 'admin@rapiergroup.com', name: 'Admin', role: 'ADMIN' },
+        },
+      }),
+    };
+  };
+
+  const captureAdminUrl = async () => {
+    capturedUrl = null;
+    await adminApi.fetchMe('test-token');
+    return capturedUrl;
+  };
+
+  const setServerEnv = () => {
+    delete globalThis.window;
+  };
+  const setBrowserEnv = () => {
+    globalThis.window = {};
+  };
+
+  try {
+    // 1. Server-side fallback when env vars are unset
+    setServerEnv();
+    delete process.env.GRAPHQL_API_URL;
+    delete process.env.NEXT_PUBLIC_GRAPHQL_URL;
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'http://localhost:4000/graphql');
+    assert.equal(await captureAdminUrl(), 'http://localhost:4000/graphql');
+
+    // 2. Server-side respects GRAPHQL_API_URL and normalizes missing /graphql or trailing slash
+    process.env.GRAPHQL_API_URL = 'https://internal-api.example.com';
+    process.env.NEXT_PUBLIC_GRAPHQL_URL = 'https://maxx-server-0guj.onrender.com';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://internal-api.example.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://internal-api.example.com/graphql');
+
+    process.env.GRAPHQL_API_URL = 'https://maxx-server-0guj.onrender.com/graphql/';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://maxx-server-0guj.onrender.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://maxx-server-0guj.onrender.com/graphql');
+
+    // 3. Server-side falls back to NEXT_PUBLIC_GRAPHQL_URL when GRAPHQL_API_URL is unset
+    delete process.env.GRAPHQL_API_URL;
+    process.env.NEXT_PUBLIC_GRAPHQL_URL = 'https://maxx-server-0guj.onrender.com';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://maxx-server-0guj.onrender.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://maxx-server-0guj.onrender.com/graphql');
+
+    process.env.NEXT_PUBLIC_GRAPHQL_URL = 'https://maxx-server-0guj.onrender.com/graphql/';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://maxx-server-0guj.onrender.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://maxx-server-0guj.onrender.com/graphql');
+
+    // 4. Client-side (typeof window !== 'undefined') uses NEXT_PUBLIC_GRAPHQL_URL and ignores GRAPHQL_API_URL
+    setBrowserEnv();
+    process.env.GRAPHQL_API_URL = 'http://localhost:4000/graphql';
+    process.env.NEXT_PUBLIC_GRAPHQL_URL = 'https://maxx-server-0guj.onrender.com';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://maxx-server-0guj.onrender.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://maxx-server-0guj.onrender.com/graphql');
+
+    process.env.NEXT_PUBLIC_GRAPHQL_URL = '  https://maxx-server-0guj.onrender.com/graphql/  ';
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'https://maxx-server-0guj.onrender.com/graphql');
+    assert.equal(await captureAdminUrl(), 'https://maxx-server-0guj.onrender.com/graphql');
+
+    delete process.env.NEXT_PUBLIC_GRAPHQL_URL;
+    assert.equal(graphqlClient.getGraphQLEndpoint(), 'http://localhost:4000/graphql');
+    assert.equal(await captureAdminUrl(), 'http://localhost:4000/graphql');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (hadWindow) {
+      globalThis.window = originalWindow;
+    } else {
+      delete globalThis.window;
+    }
+    if (origGraphqlApiUrl === undefined) {
+      delete process.env.GRAPHQL_API_URL;
+    } else {
+      process.env.GRAPHQL_API_URL = origGraphqlApiUrl;
+    }
+    if (origPublicGraphqlUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_GRAPHQL_URL;
+    } else {
+      process.env.NEXT_PUBLIC_GRAPHQL_URL = origPublicGraphqlUrl;
+    }
   }
 });
 
