@@ -190,6 +190,68 @@ export class CloudinaryService {
     };
   }
 
+  /** Download a raw resume asset from Cloudinary using signed API credentials. */
+  async downloadRawAsset(
+    publicId?: string | null,
+    fallbackUrl?: string | null,
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const creds = this.getCredentials();
+    const resolvedPublicId =
+      publicId?.trim() || this.extractPublicIdFromUrl(fallbackUrl);
+
+    if (creds && resolvedPublicId) {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const paramsToSign: Record<string, string> = {
+        public_id: resolvedPublicId,
+        timestamp,
+        type: 'upload',
+      };
+      const signature = this.signParams(paramsToSign, creds.apiSecret);
+      const signedUrl =
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/raw/download?` +
+        new URLSearchParams({
+          public_id: resolvedPublicId,
+          type: 'upload',
+          timestamp,
+          api_key: creds.apiKey,
+          signature,
+        });
+
+      const res = await fetch(signedUrl);
+      if (res.ok) {
+        const arrayBuf = await res.arrayBuffer();
+        return {
+          buffer: Buffer.from(arrayBuf),
+          contentType: res.headers.get('content-type') || 'application/octet-stream',
+        };
+      }
+    }
+
+    if (fallbackUrl?.trim()) {
+      const res = await fetch(fallbackUrl.trim());
+      if (res.ok) {
+        const arrayBuf = await res.arrayBuffer();
+        return {
+          buffer: Buffer.from(arrayBuf),
+          contentType: res.headers.get('content-type') || 'application/octet-stream',
+        };
+      }
+      throw new InternalServerErrorException(
+        `Unable to download resume from Cloudinary (HTTP ${res.status}).`,
+      );
+    }
+
+    throw new ServiceUnavailableException(
+      'Cloudinary credentials or resume URL are unavailable for download.',
+    );
+  }
+
+  private extractPublicIdFromUrl(url?: string | null): string | null {
+    if (!url) return null;
+    const match = url.match(/\/raw\/upload\/(?:v\d+\/)?(.+)$/);
+    return match?.[1] ? decodeURIComponent(match[1]) : null;
+  }
+
   /** Best-effort deletion of a raw asset from Cloudinary when an application is removed. */
   async deleteRawAsset(publicId: string): Promise<void> {
     const creds = this.getCredentials();
