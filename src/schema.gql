@@ -9,9 +9,77 @@ type AdminUserModel {
   role: String!
 }
 
+type ApplicationJobSummary {
+  department: String!
+  id: ID!
+  location: String!
+  slug: String!
+  title: String!
+}
+
+enum ApplicationStatus {
+  HIRED
+  INTERVIEW
+  NEW
+  REJECTED
+  REVIEWING
+  SHORTLISTED
+}
+
 type AuthPayload {
   accessToken: String!
   user: AdminUserModel!
+}
+
+enum ContactStatus {
+  ARCHIVED
+  NEW
+  READ
+  REPLIED
+}
+
+type ContactSubmission {
+  company: String
+  createdAt: DateTime!
+  email: String!
+  id: ID!
+  message: String!
+  name: String!
+  notes: String
+  phone: String
+  source: String!
+  status: ContactStatus!
+  subject: String
+  updatedAt: DateTime!
+}
+
+input CreateContactSubmissionInput {
+  company: String
+  email: String!
+  message: String!
+  name: String!
+  phone: String
+  source: String
+  subject: String
+}
+
+input CreateJobApplicationInput {
+  coverLetter: String
+  currentRole: String
+  email: String!
+  fullName: String!
+  jobId: ID!
+  linkedinUrl: String
+  location: String
+  noticePeriod: String
+  phone: String!
+  portfolioUrl: String
+  resumeFileName: String!
+  resumeMimeType: String
+  resumePublicId: String
+  resumeSize: Int
+  resumeUrl: String!
+  yearsExperience: String
 }
 
 input CreateJobPostingInput {
@@ -71,6 +139,31 @@ The `JSON` scalar type represents JSON values as specified by [ECMA-404](http://
 """
 scalar JSON
 
+type JobApplication {
+  coverLetter: String
+  createdAt: DateTime!
+  currentRole: String
+  email: String!
+  fullName: String!
+  id: ID!
+  job: ApplicationJobSummary
+  jobId: String!
+  linkedinUrl: String
+  location: String
+  notes: String
+  noticePeriod: String
+  phone: String!
+  portfolioUrl: String
+  resumeFileName: String!
+  resumeMimeType: String
+  resumePublicId: String
+  resumeSize: Int
+  resumeUrl: String!
+  status: ApplicationStatus!
+  updatedAt: DateTime!
+  yearsExperience: String
+}
+
 type JobPosting {
   applyEmail: String
   applyUrl: String
@@ -102,9 +195,15 @@ input LoginInput {
 type Mutation {
   createJobPosting(input: CreateJobPostingInput!): JobPosting!
   createNewsPost(input: CreateNewsPostInput!): NewsPost!
+  deleteContactSubmission(id: ID!): Boolean!
+  deleteJobApplication(id: ID!): Boolean!
   deleteJobPosting(id: ID!): Boolean!
   deleteNewsPost(id: ID!): Boolean!
   login(input: LoginInput!): AuthPayload!
+  submitContactForm(input: CreateContactSubmissionInput!): ContactSubmission!
+  submitJobApplication(input: CreateJobApplicationInput!): JobApplication!
+  updateContactSubmission(id: ID!, input: UpdateContactSubmissionInput!): ContactSubmission!
+  updateJobApplication(id: ID!, input: UpdateJobApplicationInput!): JobApplication!
   updateJobPosting(id: ID!, input: UpdateJobPostingInput!): JobPosting!
   updateNewsPost(id: ID!, input: UpdateNewsPostInput!): NewsPost!
 }
@@ -149,6 +248,22 @@ type NewsSummaryPost {
   title: String!
 }
 
+type PaginatedContactSubmissions {
+  items: [ContactSubmission!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type PaginatedJobApplications {
+  items: [JobApplication!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+
 type PaginatedJobPostings {
   items: [JobPosting!]!
   page: Int!
@@ -174,6 +289,10 @@ enum PostStatus {
 }
 
 type Query {
+  adminContactSubmission(id: ID!): ContactSubmission
+  adminContactSubmissions(page: Int = 1, pageSize: Int = 25, search: String, status: ContactStatus): PaginatedContactSubmissions!
+  adminJobApplication(id: ID!): JobApplication
+  adminJobApplications(jobId: String, page: Int = 1, pageSize: Int = 25, search: String, status: ApplicationStatus): PaginatedJobApplications!
   adminJobPosting(id: ID!): JobPosting
   adminJobPostings(isActive: Boolean, page: Int = 1, pageSize: Int = 50, search: String): PaginatedJobPostings!
   adminNewsPost(id: ID!): NewsPost
@@ -186,6 +305,16 @@ type Query {
   newsCategories: [String!]!
   newsPost(slug: String!): NewsPost
   newsPosts(badge: String, category: String, excludeSlug: String, page: Int = 1, pageSize: Int = 6, search: String): PaginatedNewsPosts!
+}
+
+input UpdateContactSubmissionInput {
+  notes: String
+  status: ContactStatus
+}
+
+input UpdateJobApplicationInput {
+  notes: String
+  status: ApplicationStatus
 }
 
 input UpdateJobPostingInput {

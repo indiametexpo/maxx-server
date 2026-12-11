@@ -1,0 +1,224 @@
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
+import { extname } from 'node:path';
+
+export interface UploadedResumeFile {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+  size: number;
+}
+
+export interface CloudinaryUploadResult {
+  url: string;
+  publicId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+}
+
+interface CloudinaryCredentials {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+  folder: string;
+}
+
+const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+
+const BLOCKED_EXTENSIONS = new Set([
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.msi',
+  '.ps1',
+  '.sh',
+  '.vbs',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.dll',
+  '.scr',
+]);
+
+@Injectable()
+export class CloudinaryService {
+  private getCredentials(): CloudinaryCredentials | null {
+    const folder = (process.env.CLOUDINARY_UPLOAD_FOLDER || 'maxx-resumes').trim();
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+    const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+
+    if (cloudName && apiKey && apiSecret) {
+      return { cloudName, apiKey, apiSecret, folder };
+    }
+
+    const cloudinaryUrl = process.env.CLOUDINARY_URL?.trim();
+    if (cloudinaryUrl) {
+      try {
+        const parsed = new URL(cloudinaryUrl);
+        if (parsed.protocol === 'cloudinary:' && parsed.hostname && parsed.username && parsed.password) {
+          return {
+            cloudName: parsed.hostname,
+            apiKey: decodeURIComponent(parsed.username),
+            apiSecret: decodeURIComponent(parsed.password),
+            folder,
+          };
+        }
+      } catch {
+        // Ignore malformed CLOUDINARY_URL and treat as unconfigured
+      }
+    }
+
+    return null;
+  }
+
+  private signParams(params: Record<string, string>, apiSecret: string): string {
+    const serialized = Object.keys(params)
+      .sort()
+      .map((key) => `${key}=${params[key]}`)
+      .join('&');
+
+    return createHash('sha1')
+      .update(`${serialized}${apiSecret}`)
+      .digest('hex');
+  }
+
+  private sanitizeBaseName(fileName: string): string {
+    const ext = extname(fileName);
+    const rawBase = ext ? fileName.slice(0, -ext.length) : fileName;
+    const cleaned = rawBase
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+
+    return cleaned || 'resume';
+  }
+
+  /** Upload a resume document (PDF, Word, etc.) to Cloudinary as a raw asset. */
+  async uploadResume(file: UploadedResumeFile): Promise<CloudinaryUploadResult> {
+    if (!file || !file.buffer || file.size === 0) {
+      throw new BadRequestException('Please attach a non-empty resume file.');
+    }
+
+    if (file.size > MAX_RESUME_BYTES) {
+      throw new BadRequestException('Resume file size must be 10 MB or smaller.');
+    }
+
+    const originalName = file.originalname?.trim() || 'resume.pdf';
+    const ext = extname(originalName).toLowerCase();
+    if (BLOCKED_EXTENSIONS.has(ext)) {
+      throw new BadRequestException('Executable files are not allowed. Upload PDF, DOC, DOCX, or another document format.');
+    }
+
+    const creds = this.getCredentials();
+    if (!creds) {
+      throw new ServiceUnavailableException(
+        'Cloudinary is not configured. Please add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in maxx-server/.env.',
+      );
+    }
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const uniqueSuffix = randomBytes(4).toString('hex');
+    const safeBase = this.sanitizeBaseName(originalName);
+    const publicId = `${safeBase}-${timestamp}-${uniqueSuffix}${ext}`;
+
+    const paramsToSign: Record<string, string> = {
+      folder: creds.folder,
+      public_id: publicId,
+      timestamp,
+    };
+
+    const signature = this.signParams(paramsToSign, creds.apiSecret);
+
+    const formData = new FormData();
+    const blob = new Blob([new Uint8Array(file.buffer)], {
+      type: file.mimetype || 'application/octet-stream',
+    });
+    formData.append('file', blob, originalName);
+    formData.append('api_key', creds.apiKey);
+    formData.append('timestamp', timestamp);
+    formData.append('folder', creds.folder);
+    formData.append('public_id', publicId);
+    formData.append('signature', signature);
+
+    const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/raw/upload`;
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        body: formData,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Network error reaching Cloudinary';
+      throw new InternalServerErrorException(`Failed to reach Cloudinary: ${msg}`);
+    }
+
+    let payload: {
+      secure_url?: string;
+      public_id?: string;
+      bytes?: number;
+      error?: { message?: string };
+    };
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      throw new InternalServerErrorException(`Cloudinary returned invalid JSON (HTTP ${response.status}).`);
+    }
+
+    if (!response.ok || !payload.secure_url || !payload.public_id) {
+      const reason = payload.error?.message || `HTTP ${response.status}`;
+      throw new InternalServerErrorException(`Cloudinary upload failed: ${reason}`);
+    }
+
+    return {
+      url: payload.secure_url,
+      publicId: payload.public_id,
+      fileName: originalName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      size: payload.bytes ?? file.size,
+    };
+  }
+
+  /** Best-effort deletion of a raw asset from Cloudinary when an application is removed. */
+  async deleteRawAsset(publicId: string): Promise<void> {
+    const creds = this.getCredentials();
+    if (!creds || !publicId.trim()) return;
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const paramsToSign: Record<string, string> = {
+      public_id: publicId,
+      timestamp,
+    };
+    const signature = this.signParams(paramsToSign, creds.apiSecret);
+
+    const body = new URLSearchParams({
+      public_id: publicId,
+      timestamp,
+      api_key: creds.apiKey,
+      signature,
+    });
+
+    try {
+      await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/raw/destroy`,
+        {
+          method: 'POST',
+          body,
+        },
+      );
+    } catch {
+      // Best-effort cleanup; ignore network failures when deleting DB record
+    }
+  }
+}

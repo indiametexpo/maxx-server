@@ -22,6 +22,22 @@ enum EmploymentType {
   INTERNSHIP
 }
 
+enum ContactStatus {
+  NEW
+  READ
+  REPLIED
+  ARCHIVED
+}
+
+enum ApplicationStatus {
+  NEW
+  REVIEWING
+  SHORTLISTED
+  INTERVIEW
+  REJECTED
+  HIRED
+}
+
 model NewsPost {
   id              String     @id @default(cuid())
   slug            String     @unique
@@ -66,10 +82,11 @@ model JobPosting {
   applyEmail     String?
   isActive       Boolean        @default(true)
   featured       Boolean        @default(false)
-  publishedAt    DateTime       @default(now())
+  publishedAt    DateTime         @default(now())
   closingDate    DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  applications   JobApplication[]
 
   @@index([isActive, featured, publishedAt(sort: Desc)])
   @@index([employmentType])
@@ -84,4 +101,51 @@ model AdminUser {
   role         String   @default("ADMIN")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+model ContactSubmission {
+  id        String        @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  company   String?
+  subject   String?
+  message   String
+  source    String        @default("footer")
+  status    ContactStatus @default(NEW)
+  notes     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([email])
+}
+
+model JobApplication {
+  id               String            @id @default(cuid())
+  jobId            String
+  job              JobPosting        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  fullName         String
+  email            String
+  phone            String
+  location         String?
+  currentRole      String?
+  yearsExperience  String?
+  noticePeriod     String?
+  linkedinUrl      String?
+  portfolioUrl     String?
+  coverLetter      String?
+  resumeUrl        String
+  resumePublicId   String?
+  resumeFileName   String
+  resumeMimeType   String?
+  resumeSize       Int?
+  status           ApplicationStatus @default(NEW)
+  notes            String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([jobId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([email])
 }
