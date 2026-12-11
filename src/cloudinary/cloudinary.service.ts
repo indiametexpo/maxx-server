@@ -29,7 +29,17 @@ interface CloudinaryCredentials {
   folder: string;
 }
 
-const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+const MAX_ASSET_BYTES = 10 * 1024 * 1024;
+
+const ALLOWED_IMAGE_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.avif',
+  '.svg',
+]);
 
 const BLOCKED_EXTENSIONS = new Set([
   '.exe',
@@ -110,16 +120,62 @@ export class CloudinaryService {
       throw new BadRequestException('Please attach a non-empty resume file.');
     }
 
-    if (file.size > MAX_RESUME_BYTES) {
+    if (file.size > MAX_ASSET_BYTES) {
       throw new BadRequestException('Resume file size must be 10 MB or smaller.');
     }
 
     const originalName = file.originalname?.trim() || 'resume.pdf';
     const ext = extname(originalName).toLowerCase();
     if (BLOCKED_EXTENSIONS.has(ext)) {
-      throw new BadRequestException('Executable files are not allowed. Upload PDF, DOC, DOCX, or another document format.');
+      throw new BadRequestException(
+        'Executable files are not allowed. Upload PDF, DOC, DOCX, or another document format.',
+      );
     }
 
+    return this.uploadSignedAsset(file, {
+      resourceType: 'raw',
+      includeExtInPublicId: true,
+      defaultBaseName: 'resume',
+    });
+  }
+
+  /** Upload a news cover image (JPG, PNG, WebP, GIF, AVIF, SVG) to Cloudinary. */
+  async uploadImage(file: UploadedResumeFile): Promise<CloudinaryUploadResult> {
+    if (!file || !file.buffer || file.size === 0) {
+      throw new BadRequestException('Please attach a non-empty image file.');
+    }
+
+    if (file.size > MAX_ASSET_BYTES) {
+      throw new BadRequestException('Image file size must be 10 MB or smaller.');
+    }
+
+    const originalName = file.originalname?.trim() || 'cover.jpg';
+    const ext = extname(originalName).toLowerCase();
+    const isImageMime = file.mimetype?.toLowerCase().startsWith('image/');
+    if (!isImageMime && !ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      throw new BadRequestException(
+        'Unsupported image format. Please upload JPG, PNG, WebP, GIF, AVIF, or SVG.',
+      );
+    }
+
+    const newsFolder = (process.env.CLOUDINARY_NEWS_FOLDER || 'maxx-news').trim();
+    return this.uploadSignedAsset(file, {
+      resourceType: 'image',
+      folderOverride: newsFolder,
+      includeExtInPublicId: false,
+      defaultBaseName: 'news-cover',
+    });
+  }
+
+  private async uploadSignedAsset(
+    file: UploadedResumeFile,
+    options: {
+      resourceType: 'raw' | 'image';
+      folderOverride?: string;
+      includeExtInPublicId: boolean;
+      defaultBaseName: string;
+    },
+  ): Promise<CloudinaryUploadResult> {
     const creds = this.getCredentials();
     if (!creds) {
       throw new ServiceUnavailableException(
@@ -127,13 +183,18 @@ export class CloudinaryService {
       );
     }
 
+    const originalName = file.originalname?.trim() || options.defaultBaseName;
+    const ext = extname(originalName).toLowerCase();
     const timestamp = String(Math.floor(Date.now() / 1000));
     const uniqueSuffix = randomBytes(4).toString('hex');
-    const safeBase = this.sanitizeBaseName(originalName);
-    const publicId = `${safeBase}-${timestamp}-${uniqueSuffix}${ext}`;
+    const safeBase = this.sanitizeBaseName(originalName) || options.defaultBaseName;
+    const publicId = options.includeExtInPublicId
+      ? `${safeBase}-${timestamp}-${uniqueSuffix}${ext}`
+      : `${safeBase}-${timestamp}-${uniqueSuffix}`;
+    const folder = options.folderOverride || creds.folder;
 
     const paramsToSign: Record<string, string> = {
-      folder: creds.folder,
+      folder,
       public_id: publicId,
       timestamp,
     };
@@ -147,11 +208,11 @@ export class CloudinaryService {
     formData.append('file', blob, originalName);
     formData.append('api_key', creds.apiKey);
     formData.append('timestamp', timestamp);
-    formData.append('folder', creds.folder);
+    formData.append('folder', folder);
     formData.append('public_id', publicId);
     formData.append('signature', signature);
 
-    const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/raw/upload`;
+    const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/${options.resourceType}/upload`;
 
     let response: Response;
     try {
