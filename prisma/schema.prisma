@@ -149,3 +149,24 @@ model JobApplication {
   @@index([status, createdAt(sort: Desc)])
   @@index([email])
 }
+
+model TeamMember {
+  id            String   @id @default(cuid())
+  name          String
+  role          String
+  department    String?
+  bio           String
+  highlights    String[] @default([])
+  phone         String?
+  email         String?
+  linkedinUrl   String?
+  instagramUrl  String?
+  imageUrl      String
+  imagePublicId String?
+  displayOrder  Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isActive, displayOrder(sort: Asc), createdAt(sort: Desc)])
+}

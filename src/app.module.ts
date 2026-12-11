@@ -12,6 +12,7 @@ import { ContactModule } from './contact/contact.module';
 import { HealthModule } from './health/health.module';
 import { NewsModule } from './news/news.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { TeamModule } from './team/team.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { PrismaModule } from './prisma/prisma.module';
     CareersModule,
     ContactModule,
     ApplicationsModule,
+    TeamModule,
   ],
 })
 export class AppModule {}

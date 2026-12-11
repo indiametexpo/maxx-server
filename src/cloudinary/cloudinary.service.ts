@@ -139,8 +139,11 @@ export class CloudinaryService {
     });
   }
 
-  /** Upload a news cover image (JPG, PNG, WebP, GIF, AVIF, SVG) to Cloudinary. */
-  async uploadImage(file: UploadedResumeFile): Promise<CloudinaryUploadResult> {
+  /** Upload an image (JPG, PNG, WebP, GIF, AVIF, SVG) to Cloudinary. */
+  async uploadImage(
+    file: UploadedResumeFile,
+    options?: { folder?: string; defaultBaseName?: string },
+  ): Promise<CloudinaryUploadResult> {
     if (!file || !file.buffer || file.size === 0) {
       throw new BadRequestException('Please attach a non-empty image file.');
     }
@@ -149,7 +152,7 @@ export class CloudinaryService {
       throw new BadRequestException('Image file size must be 10 MB or smaller.');
     }
 
-    const originalName = file.originalname?.trim() || 'cover.jpg';
+    const originalName = file.originalname?.trim() || 'image.jpg';
     const ext = extname(originalName).toLowerCase();
     const isImageMime = file.mimetype?.toLowerCase().startsWith('image/');
     if (!isImageMime && !ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
@@ -158,12 +161,16 @@ export class CloudinaryService {
       );
     }
 
-    const newsFolder = (process.env.CLOUDINARY_NEWS_FOLDER || 'maxx-news').trim();
+    const targetFolder = (
+      options?.folder ||
+      process.env.CLOUDINARY_NEWS_FOLDER ||
+      'maxx-news'
+    ).trim();
     return this.uploadSignedAsset(file, {
       resourceType: 'image',
-      folderOverride: newsFolder,
+      folderOverride: targetFolder,
       includeExtInPublicId: false,
-      defaultBaseName: 'news-cover',
+      defaultBaseName: options?.defaultBaseName || 'news-cover',
     });
   }
 
@@ -315,6 +322,18 @@ export class CloudinaryService {
 
   /** Best-effort deletion of a raw asset from Cloudinary when an application is removed. */
   async deleteRawAsset(publicId: string): Promise<void> {
+    return this.deleteAsset(publicId, 'raw');
+  }
+
+  /** Best-effort deletion of an image asset from Cloudinary when a record is removed. */
+  async deleteImageAsset(publicId: string): Promise<void> {
+    return this.deleteAsset(publicId, 'image');
+  }
+
+  private async deleteAsset(
+    publicId: string,
+    resourceType: 'raw' | 'image',
+  ): Promise<void> {
     const creds = this.getCredentials();
     if (!creds || !publicId.trim()) return;
 
@@ -334,7 +353,7 @@ export class CloudinaryService {
 
     try {
       await fetch(
-        `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/raw/destroy`,
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/${resourceType}/destroy`,
         {
           method: 'POST',
           body,

@@ -121,6 +121,22 @@ input CreateNewsPostInput {
   title: String!
 }
 
+input CreateTeamMemberInput {
+  bio: String!
+  department: String
+  displayOrder: Int
+  email: String
+  highlights: [String!]
+  imagePublicId: String
+  imageUrl: String!
+  instagramUrl: String
+  isActive: Boolean
+  linkedinUrl: String
+  name: String!
+  phone: String
+  role: String!
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
@@ -195,10 +211,12 @@ input LoginInput {
 type Mutation {
   createJobPosting(input: CreateJobPostingInput!): JobPosting!
   createNewsPost(input: CreateNewsPostInput!): NewsPost!
+  createTeamMember(input: CreateTeamMemberInput!): TeamMember!
   deleteContactSubmission(id: ID!): Boolean!
   deleteJobApplication(id: ID!): Boolean!
   deleteJobPosting(id: ID!): Boolean!
   deleteNewsPost(id: ID!): Boolean!
+  deleteTeamMember(id: ID!): Boolean!
   login(input: LoginInput!): AuthPayload!
   submitContactForm(input: CreateContactSubmissionInput!): ContactSubmission!
   submitJobApplication(input: CreateJobApplicationInput!): JobApplication!
@@ -206,6 +224,7 @@ type Mutation {
   updateJobApplication(id: ID!, input: UpdateJobApplicationInput!): JobApplication!
   updateJobPosting(id: ID!, input: UpdateJobPostingInput!): JobPosting!
   updateNewsPost(id: ID!, input: UpdateNewsPostInput!): NewsPost!
+  updateTeamMember(id: ID!, input: UpdateTeamMemberInput!): TeamMember!
 }
 
 type NewsAdjacentPost {
@@ -282,6 +301,14 @@ type PaginatedNewsPosts {
   totalPages: Int!
 }
 
+type PaginatedTeamMembers {
+  items: [TeamMember!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+
 enum PostStatus {
   ARCHIVED
   DRAFT
@@ -297,6 +324,8 @@ type Query {
   adminJobPostings(isActive: Boolean, page: Int = 1, pageSize: Int = 50, search: String): PaginatedJobPostings!
   adminNewsPost(id: ID!): NewsPost
   adminNewsPosts(page: Int = 1, pageSize: Int = 20, search: String, status: PostStatus): PaginatedNewsPosts!
+  adminTeamMember(id: ID!): TeamMember
+  adminTeamMembers(isActive: Boolean, page: Int = 1, pageSize: Int = 50, search: String): PaginatedTeamMembers!
   featuredNewsPost: NewsPost
   jobDepartments: [String!]!
   jobPosting(slug: String!): JobPosting
@@ -305,6 +334,26 @@ type Query {
   newsCategories: [String!]!
   newsPost(slug: String!): NewsPost
   newsPosts(badge: String, category: String, excludeSlug: String, page: Int = 1, pageSize: Int = 6, search: String): PaginatedNewsPosts!
+  teamMembers: [TeamMember!]!
+}
+
+type TeamMember {
+  bio: String!
+  createdAt: DateTime!
+  department: String
+  displayOrder: Int!
+  email: String
+  highlights: [String!]!
+  id: ID!
+  imagePublicId: String
+  imageUrl: String!
+  instagramUrl: String
+  isActive: Boolean!
+  linkedinUrl: String
+  name: String!
+  phone: String
+  role: String!
+  updatedAt: DateTime!
 }
 
 input UpdateContactSubmissionInput {
@@ -354,4 +403,20 @@ input UpdateNewsPostInput {
   status: PostStatus
   tags: [String!]
   title: String
+}
+
+input UpdateTeamMemberInput {
+  bio: String
+  department: String
+  displayOrder: Int
+  email: String
+  highlights: [String!]
+  imagePublicId: String
+  imageUrl: String
+  instagramUrl: String
+  isActive: Boolean
+  linkedinUrl: String
+  name: String
+  phone: String
+  role: String
 }
